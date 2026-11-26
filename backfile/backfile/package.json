@@ -1,0 +1,16 @@
+{
+  "name": "backfile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Historical public X account research with the Sorsa API v3, deployable on Netlify.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "demo": "node scripts/mock-server.mjs",
+    "dev": "netlify dev"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "license": "MIT"
+}

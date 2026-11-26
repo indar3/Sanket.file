@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Backfile: historical public X account research</title>
+  <meta name="description" content="Retrieve a public X account's posts for a past date range through the Sorsa API, with archived username history.">
+  <meta name="referrer" content="no-referrer">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,600&family=Public+Sans:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='6' width='26' height='20' rx='2' fill='%2326696E'/%3E%3Crect x='7' y='10' width='8' height='12' fill='%23EEF1F2'/%3E%3Crect x='17' y='10' width='8' height='12' fill='%23EEF1F2'/%3E%3C/svg%3E">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <h1 class="wordmark">Backfile</h1>
+      <p class="tagline">Read a public X account’s posts from a past date range, and trace the handles it used.</p>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="setup" aria-labelledby="setup-heading">
+      <h2 id="setup-heading" class="section-title">Research setup</h2>
+      <form id="run-form" novalidate>
+        <div class="field">
+          <label for="handle">Account handle</label>
+          <div class="input-affix">
+            <span class="affix" aria-hidden="true">@</span>
+            <input id="handle" name="handle" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="nasa" required aria-describedby="handle-hint handle-error">
+          </div>
+          <p id="handle-hint" class="hint">With or without @. A profile link also works. Use the account’s current handle.</p>
+          <p id="handle-error" class="field-error" role="alert" hidden></p>
+        </div>
+
+        <div class="field">
+          <label for="api-key">Sorsa API key</label>
+          <div class="input-affix">
+            <input id="api-key" name="api-key" type="password" autocomplete="off" spellcheck="false" required aria-describedby="key-hint key-error">
+            <button type="button" id="toggle-key" class="affix-button" aria-pressed="false" aria-controls="api-key">Show</button>
+          </div>
+          <p id="key-hint" class="hint">Sent only through this site’s proxy to Sorsa. Never saved.</p>
+          <p id="key-error" class="field-error" role="alert" hidden></p>
+        </div>
+
+        <fieldset class="field date-range">
+          <legend>Date range (UTC, inclusive)</legend>
+          <div class="date-pair">
+            <label class="stacked" for="start-date">From
+              <input id="start-date" name="start-date" type="date" value="2015-01-01" min="2006-03-21" required>
+            </label>
+            <label class="stacked" for="end-date">To
+              <input id="end-date" name="end-date" type="date" value="2016-12-31" min="2006-03-21" required>
+            </label>
+          </div>
+          <p id="date-error" class="field-error" role="alert" hidden></p>
+        </fieldset>
+
+        <div class="field">
+          <label for="max-requests">Request limit</label>
+          <input id="max-requests" name="max-requests" type="number" min="1" max="100" step="1" value="100" inputmode="numeric" aria-describedby="limit-hint">
+          <p id="limit-hint" class="hint">Each call to Sorsa uses one request, retries included. Maximum 100 per run.</p>
+        </div>
+
+        <details class="field options">
+          <summary>Retrieval options</summary>
+          <label class="stacked" for="mode">Method
+            <select id="mode" name="mode">
+              <option value="search-monthly" selected>Search, one month at a time (recommended)</option>
+              <option value="search-single">Search the whole range at once</option>
+              <option value="timeline">Scan the timeline back from today</option>
+            </select>
+          </label>
+          <p class="hint">Search uses <code>from:</code>, <code>since:</code> and <code>until:</code> on Sorsa’s POST /search-tweets. Timeline scan pages through POST /user-tweets and suits recent ranges.</p>
+          <label class="check"><input id="include-replies" type="checkbox" checked> Include replies</label>
+          <label class="check"><input id="include-retweets" type="checkbox"> Include reposts</label>
+        </details>
+
+        <div class="controls" role="group" aria-label="Run controls">
+          <button type="submit" id="btn-start" class="btn primary">Start</button>
+          <button type="button" id="btn-pause" class="btn" disabled>Pause</button>
+          <button type="button" id="btn-resume" class="btn" disabled>Resume</button>
+          <button type="button" id="btn-stop" class="btn danger" disabled>Stop</button>
+        </div>
+      </form>
+    </aside>
+
+    <section class="workbench" aria-label="Run and results">
+      <div id="restore-banner" class="banner" hidden>
+        <p id="restore-text"></p>
+        <div class="banner-actions">
+          <button type="button" id="btn-restore" class="btn primary">Restore</button>
+          <button type="button" id="btn-discard" class="btn">Discard</button>
+        </div>
+      </div>
+
+      <section class="run" aria-labelledby="run-heading">
+        <div class="run-head">
+          <h2 id="run-heading" class="section-title">Run</h2>
+          <p id="status-line" class="status-line" data-status="idle" aria-live="polite">Ready. Enter a handle and an API key to begin.</p>
+        </div>
+        <p id="profile-line" class="profile-line" hidden></p>
+
+        <dl class="counters">
+          <div><dt>Requests used</dt><dd id="c-used">0</dd></div>
+          <div><dt>Requests left</dt><dd id="c-left">100</dd></div>
+          <div><dt>Posts collected</dt><dd id="c-posts">0</dd></div>
+          <div><dt>Periods searched</dt><dd id="c-windows">0 of 24</dd></div>
+        </dl>
+
+        <div class="meter" role="progressbar" id="progress" aria-label="Request limit used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="meter-fill" id="progress-fill"></div>
+        </div>
+
+        <figure class="reel-wrap">
+          <ol id="reel" class="reel" aria-label="Posts per month"></ol>
+          <figcaption class="reel-legend">
+            <span><i class="key key-pending"></i>Not searched</span>
+            <span><i class="key key-active"></i>Searching</span>
+            <span><i class="key key-done"></i>Searched</span>
+            <span><i class="key key-cut"></i>Cut short</span>
+          </figcaption>
+        </figure>
+
+        <div id="error-box" class="error-box" role="alert" hidden></div>
+
+        <details class="log">
+          <summary>Activity log</summary>
+          <ol id="log" class="log-list"></ol>
+        </details>
+      </section>
+
+      <section class="results" aria-labelledby="results-heading">
+        <div class="results-head">
+          <h2 id="results-heading" class="section-title">Posts</h2>
+          <div class="downloads">
+            <button type="button" id="btn-csv" class="btn" disabled>Download CSV</button>
+            <button type="button" id="btn-json" class="btn" disabled>Download JSON</button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <label class="search" for="filter-text">
+            <span class="visually-hidden">Search posts</span>
+            <input id="filter-text" type="search" placeholder="Search text, date, ID or link" autocomplete="off">
+          </label>
+          <label for="filter-type" class="visually-hidden">Post type</label>
+          <select id="filter-type">
+            <option value="">All types</option>
+            <option value="post">Posts</option>
+            <option value="reply">Replies</option>
+            <option value="quote">Quotes</option>
+            <option value="retweet">Reposts</option>
+          </select>
+          <button type="button" id="btn-sort" class="btn quiet" aria-label="Sort order: newest first">Newest first</button>
+        </div>
+        <p id="result-count" class="result-count" aria-live="polite">No posts yet.</p>
+        <div class="table-scroll">
+          <table class="posts">
+            <thead>
+              <tr><th scope="col">Posted (UTC)</th><th scope="col">Type</th><th scope="col">Text</th><th scope="col">Original</th></tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <button type="button" id="btn-more" class="btn quiet more" hidden>Show more</button>
+      </section>
+
+      <section class="history" aria-labelledby="history-heading">
+        <h2 id="history-heading" class="section-title">Username history</h2>
+        <p class="hint history-intro">Built from X’s own account metadata (via Sorsa) and Internet Archive captures. A handle is marked verified only when the record is tied to the account’s numeric user ID.</p>
+        <p id="history-status" class="history-status" aria-live="polite">Runs automatically once the account is found.</p>
+        <div class="table-scroll">
+          <table class="handles" id="history-table" hidden>
+            <thead>
+              <tr><th scope="col">Handle</th><th scope="col">Seen in records</th><th scope="col">Status</th><th scope="col">Sources</th></tr>
+            </thead>
+            <tbody id="history-rows"></tbody>
+          </table>
+        </div>
+        <ul id="history-notes" class="history-notes"></ul>
+      </section>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Data: <a href="https://api.sorsa.io/v3/static/sorsa_api_v3_documentation_en.txt" rel="noopener">Sorsa API v3</a> and the <a href="https://web.archive.org/" rel="noopener">Internet Archive Wayback Machine</a>. Public accounts only. Results are kept in this browser until you discard them.</p>
+  </footer>
+</body>
+</html>

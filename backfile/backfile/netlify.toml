@@ -1,0 +1,39 @@
+# Netlify configuration for Backfile
+[build]
+  publish = "public"
+  functions = "netlify/functions"
+  # Runs the mocked-API test suite; a failing test stops the deploy.
+  command = "npm test"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+[functions]
+  node_bundler = "esbuild"
+
+# Same-origin API routes (avoid CORS and keep upstream hosts out of the browser)
+[[redirects]]
+  from = "/api/sorsa"
+  to = "/.netlify/functions/sorsa"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/wayback"
+  to = "/.netlify/functions/wayback"
+  status = 200
+  force = true
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"
+    Referrer-Policy = "no-referrer"
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+
+[[headers]]
+  for = "/js/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
